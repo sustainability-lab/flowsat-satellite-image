@@ -1,0 +1,538 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Reproducing the evaluation — FlowSat</title>
+<meta name="description" content="The exact protocol behind the reported FID, CLIP, SSIM and LPIPS, and what has to match before two runs can be compared at all.">
+<meta property="og:title" content="Reproducing the evaluation — FlowSat">
+<meta property="og:description" content="The exact protocol behind the reported FID, CLIP, SSIM and LPIPS, and what has to match before two runs can be compared at all.">
+<meta property="og:url" content="https://dsp81.github.io/flowsat-satellite-image/evaluation.html">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Space+Grotesk:wght@500;600;700&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="static/doc.css">
+<script>
+(function(){var r=document.documentElement;r.className+=" js";
+ try{var t=localStorage.getItem("flowsat-theme");if(t)r.setAttribute("data-theme",t);}catch(e){}})();
+</script>
+</head>
+<body>
+<div id="prog"></div>
+<div id="bg" aria-hidden="true">
+  <div class="mesh"></div>
+  <div class="graticule"></div>
+  <div class="scan"></div>
+  <div class="grain"></div>
+</div>
+
+<nav><div class="wrap">
+  <a class="brand" href="./">FlowSat</a>
+  <span class="links" style="display:flex;gap:22px">
+    <a href="./#explore">Explore</a><a href="./#method">Method</a>
+    <a href="./#results">Results</a><a href="./#control">Controllability</a>
+    <a href="./#limits">Limitations</a><a href="./#start">Get started</a>
+  </span>
+  <a href="https://github.com/dsp81/flowsat-satellite-image" style="font-weight:600;color:var(--ink)">GitHub &#8599;</a>
+  <button class="tbtn" id="theme" type="button" aria-label="Switch colour theme">&#9789;</button>
+</div></nav>
+
+<header class="doc"><div class="wrap">
+  <p class="kicker">Guide</p>
+  <h1>Reproducing the evaluation</h1>
+  <p class="sub">The exact protocol behind the reported FID, CLIP, SSIM and LPIPS, and what has to match before two runs can be compared at all.</p>
+</div></header>
+
+<div class="wrap">
+  <div class="layout">
+    <article>
+      <p>This is the exact procedure behind the FMoW-RGB row in the paper:</p>
+      <table>
+      <thead>
+      <tr>
+      <th></th>
+      <th>FID ↓</th>
+      <th>CLIP ↑</th>
+      <th>SSIM ↑</th>
+      <th>LPIPS ↓</th>
+      </tr>
+      </thead>
+      <tbody>
+      <tr>
+      <td>FlowSat, as submitted</td>
+      <td>31.10</td>
+      <td>0.3016</td>
+      <td>0.1600</td>
+      <td>0.6853</td>
+      </tr>
+      <tr>
+      <td><strong>FlowSat, this release</strong></td>
+      <td><strong>28.74</strong></td>
+      <td><strong>0.3019</strong></td>
+      <td><strong>0.1564</strong></td>
+      <td><strong>0.6574</strong></td>
+      </tr>
+      </tbody>
+      </table>
+      <p><strong>Read the second row.</strong> The released checkpoint and the code in this repository
+      produce FID 28.74, not the 31.10 printed in the paper. Both are given here
+      rather than one.</p>
+      <p>Measured on 10,000 FMoW test samples at 512 px, 20 Euler steps, text guidance
+      2.5, seed 42. One script produces all four numbers:</p>
+      <pre><code class="language-bash">python -m flowsat.evaluation.evaluate_fmow \
+          --checkpoint      Djisgod/flowsat-fmow-512 \
+          --pretrained_sana Efficient-Large-Model/Sana_600M_512px_diffusers \
+          --fmow_test_root  /path/to/fmow-full/test \
+          --caption_root    /path/to/fmow_captions_test \
+          --output_dir      evaluations/flowsat-125k
+      </code></pre>
+      <p>Every other flag defaults to the published setting, so there is nothing else to
+      match. The script prints its protocol and a hash of it, writes <code>metrics.json</code>,
+      and finishes by printing the measured numbers next to the published ones.</p>
+      <h2 id="what-you-need">What you need</h2>
+      <pre><code>pip install -e &quot;.[eval,data]&quot;
+      </code></pre>
+      <p><code>eval</code> brings in torchmetrics, torch-fidelity and scipy (FID, Inception Score,
+      LPIPS, SSIM). <code>data</code> brings in rasterio, which reads FMoW's GeoTIFFs — without
+      it the loader falls back to PIL and the 16-bit files come out nearly black, so
+      install it.</p>
+      <p>Four inputs:</p>
+      <table>
+      <thead>
+      <tr>
+      <th></th>
+      <th></th>
+      </tr>
+      </thead>
+      <tbody>
+      <tr>
+      <td><strong>Checkpoint</strong></td>
+      <td>The released FlowSat weights. A directory holding <code>model_0.pt</code>.</td>
+      </tr>
+      <tr>
+      <td><strong>Sana snapshot</strong></td>
+      <td><code>Efficient-Large-Model/Sana_600M_512px_diffusers</code> — supplies the DC-AE, the Gemma-2 tokenizer and the text encoder. Pass a local path if you are offline.</td>
+      </tr>
+      <tr>
+      <td><strong>FMoW test split</strong></td>
+      <td>The RGB test split, one directory per sequence: <code>&lt;seq_id&gt;/&lt;stem&gt;_rgb.tif</code> beside <code>&lt;stem&gt;_rgb.json</code>.</td>
+      </tr>
+      <tr>
+      <td><strong>Captions</strong></td>
+      <td>One <code>.txt</code> per image, mirroring that layout under <code>&lt;caption_root&gt;/test/&lt;seq_id&gt;/&lt;stem&gt;.txt</code>. These are the VLM captions described in <a href="captioning.html">Captioning a dataset</a>; the numbers above were measured with them.</td>
+      </tr>
+      </tbody>
+      </table>
+      <p>A 10,000-sample run takes about an hour on one A100, dominated by sampling.
+      Read the test images from local disk rather than network storage — streaming
+      GeoTIFFs over NFS inside the loop starves the data loader and can stall a run
+      outright.</p>
+      <h2 id="what-the-four-metrics-mean">What the four metrics mean</h2>
+      <p><strong>FID</strong> and <strong>CLIP</strong> are the generation-quality metrics. FID compares the
+      distribution of the 10,000 generated images against the distribution of the
+      10,000 real images they were conditioned on. CLIP score is the cosine
+      similarity between each generated image and its caption, under
+      <code>openai/clip-vit-base-patch16</code>. The script reports it ×100 (30.19); the tables
+      on this page report the fraction (0.3019).</p>
+      <p><strong>SSIM</strong> and <strong>LPIPS</strong> are <em>paired</em>: each generated image is scored against the
+      one specific real image whose caption and metadata produced it. They measure
+      whether the conditioning recovers that particular acquisition — not image
+      quality. Read them against a floor measured the same way:</p>
+      <table>
+      <thead>
+      <tr>
+      <th></th>
+      <th>SSIM</th>
+      <th>LPIPS</th>
+      </tr>
+      </thead>
+      <tbody>
+      <tr>
+      <td>FlowSat vs. its source image</td>
+      <td>0.156</td>
+      <td>0.657</td>
+      </tr>
+      <tr>
+      <td><strong>Two real images of the same place</strong></td>
+      <td><strong>0.214</strong></td>
+      <td><strong>0.425</strong></td>
+      </tr>
+      </tbody>
+      </table>
+      <p>Two genuine FMoW acquisitions of one location, taken months apart, only reach
+      SSIM 0.214 through this same preprocessing. That is the ceiling, not 1.0.
+      Quoting either number as generation quality overstates what it measures.</p>
+      <p><strong>Inception Score</strong> is also reported. Inception is ImageNet-trained and
+      overhead imagery sits far outside that domain, so treat it as a weak signal.
+      FID is primary.</p>
+      <h2 id="what-makes-two-runs-comparable">What makes two runs comparable</h2>
+      <p>FID is a property of a protocol as much as of a model. These fields all move it,
+      several of them by more than the gap between two models, so the script hashes
+      them into <code>protocol_hash</code> and writes the hash into <code>metrics.json</code>. <strong>If two runs
+      disagree on that hash, their FID cannot be compared</strong>, whatever else is true.</p>
+      <table>
+      <thead>
+      <tr>
+      <th>field</th>
+      <th>published value</th>
+      </tr>
+      </thead>
+      <tbody>
+      <tr>
+      <td><code>num_samples</code></td>
+      <td>10000</td>
+      </tr>
+      <tr>
+      <td><code>num_steps</code></td>
+      <td>20</td>
+      </tr>
+      <tr>
+      <td><code>guidance_scale</code></td>
+      <td>2.5</td>
+      </tr>
+      <tr>
+      <td><code>uncond_metadata</code></td>
+      <td><code>zero</code></td>
+      </tr>
+      <tr>
+      <td><code>max_caption_len</code></td>
+      <td>256</td>
+      </tr>
+      <tr>
+      <td><code>resolution</code></td>
+      <td>512</td>
+      </tr>
+      <tr>
+      <td><code>seed</code></td>
+      <td>42</td>
+      </tr>
+      <tr>
+      <td><code>dtype</code></td>
+      <td><code>bf16</code></td>
+      </tr>
+      <tr>
+      <td>reference set</td>
+      <td>FMoW test split, first 10,000 captioned samples in <code>(seq_id, stem)</code> order</td>
+      </tr>
+      <tr>
+      <td>preprocessing</td>
+      <td>2–98 percentile stretch, centre crop, bilinear resize to 512 px</td>
+      </tr>
+      </tbody>
+      </table>
+      <p>Sample count deserves particular care. FID fits a 2048-dimensional covariance;
+      below a few thousand samples that estimate is rank-deficient and inflated. FID
+      between two halves of a <em>single identical pool</em> measures 189 at N = 66. Small-N
+      runs are useful for ranking checkpoints against each other and for nothing else.
+      The script warns when <code>--num_samples</code> is below 10,000.</p>
+      <p>You can see that dependence directly. <code>--curve_at</code> reads every metric at
+      intermediate sample counts during a single generation pass:</p>
+      <pre><code class="language-bash">python -m flowsat.evaluation.evaluate_fmow ... \
+          --num_samples 10000 --curve_at 5000,6000,7000,8000,9000
+      </code></pre>
+      <p>Each point costs one metric read, not another pass — the metrics accumulate
+      state and reading them does not disturb it, so the whole curve falls out of the
+      run that produces the headline number. The curve lands in <code>metrics.json</code> under
+      <code>curve</code>, and the shape to expect is FID <em>falling</em> as N grows, because the bias
+      is upward at small N. That is worth internalising before comparing against a
+      published FID measured at an unstated N: a lower number is not automatically a
+      better model.</p>
+      <p>This is the curve the released checkpoint actually produces, every row read from
+      the same generation pass:</p>
+      <table>
+      <thead>
+      <tr>
+      <th style="text-align: right;">N scored</th>
+      <th style="text-align: right;">FID ↓</th>
+      <th style="text-align: right;">CLIP ↑</th>
+      <th style="text-align: right;">SSIM ↑</th>
+      <th style="text-align: right;">LPIPS ↓</th>
+      </tr>
+      </thead>
+      <tbody>
+      <tr>
+      <td style="text-align: right;">5,007</td>
+      <td style="text-align: right;">35.93</td>
+      <td style="text-align: right;">0.3021</td>
+      <td style="text-align: right;">0.1585</td>
+      <td style="text-align: right;">0.6575</td>
+      </tr>
+      <tr>
+      <td style="text-align: right;">6,007</td>
+      <td style="text-align: right;">33.64</td>
+      <td style="text-align: right;">0.3017</td>
+      <td style="text-align: right;">0.1581</td>
+      <td style="text-align: right;">0.6579</td>
+      </tr>
+      <tr>
+      <td style="text-align: right;">7,007</td>
+      <td style="text-align: right;">31.93</td>
+      <td style="text-align: right;">0.3017</td>
+      <td style="text-align: right;">0.1574</td>
+      <td style="text-align: right;">0.6582</td>
+      </tr>
+      <tr>
+      <td style="text-align: right;">8,007</td>
+      <td style="text-align: right;">30.43</td>
+      <td style="text-align: right;">0.3019</td>
+      <td style="text-align: right;">0.1575</td>
+      <td style="text-align: right;">0.6568</td>
+      </tr>
+      <tr>
+      <td style="text-align: right;">9,007</td>
+      <td style="text-align: right;">29.42</td>
+      <td style="text-align: right;">0.3018</td>
+      <td style="text-align: right;">0.1578</td>
+      <td style="text-align: right;">0.6572</td>
+      </tr>
+      <tr>
+      <td style="text-align: right;"><strong>9,999</strong></td>
+      <td style="text-align: right;"><strong>28.74</strong></td>
+      <td style="text-align: right;"><strong>0.3019</strong></td>
+      <td style="text-align: right;"><strong>0.1564</strong></td>
+      <td style="text-align: right;"><strong>0.6574</strong></td>
+      </tr>
+      </tbody>
+      </table>
+      <h2 id="which-text-encoder">Which text encoder</h2>
+      <p>Gemma-2 can be loaded two ways, and they give measurably different numbers. The
+      choice is a flag, and it is part of the protocol hash:</p>
+      <pre><code class="language-bash">--text_encoder bf16-causal   # what the paper submission used
+      --text_encoder fp32-eager    # the default; matches training
+      </code></pre>
+      <table>
+      <thead>
+      <tr>
+      <th></th>
+      <th><code>bf16-causal</code></th>
+      <th><code>fp32-eager</code></th>
+      </tr>
+      </thead>
+      <tbody>
+      <tr>
+      <td>class</td>
+      <td><code>AutoModelForCausalLM</code></td>
+      <td><code>AutoModel</code></td>
+      </tr>
+      <tr>
+      <td>dtype</td>
+      <td>the run dtype (bf16)</td>
+      <td>float32</td>
+      </tr>
+      <tr>
+      <td>attention</td>
+      <td><code>eager</code></td>
+      <td><code>eager</code></td>
+      </tr>
+      <tr>
+      <td>read-out</td>
+      <td><code>hidden_states[-1]</code></td>
+      <td><code>last_hidden_state</code></td>
+      </tr>
+      <tr>
+      <td>mask</td>
+      <td>the tokenizer's</td>
+      <td>built from pad ids, all-pad rows guarded</td>
+      </tr>
+      </tbody>
+      </table>
+      <p>Measured on transformers 4.49, three of those five rows turn out not to matter:
+      <code>AutoModel</code> and <code>AutoModelForCausalLM</code> return <strong>bit-identical</strong> hidden states
+      (max difference 0.0), <code>hidden_states[-1]</code> <em>is</em> <code>last_hidden_state</code>, and with
+      <code>padding="max_length"</code> the two masks agree except on an all-pad row. <strong>The only
+      difference that actually moves the numbers is the dtype.</strong></p>
+      <p>Both paths request eager attention explicitly, and that is load-bearing.
+      Gemma-2 soft-caps its attention logits, and <strong>sdpa + soft-capping in bf16
+      returns 100% NaN</strong> on this model — NaN conditioning decodes to a black image
+      rather than raising, so the metrics would be computed on black frames. Older
+      transformers defaulted Gemma-2 to eager for exactly this reason; 4.49 defaults
+      to sdpa. The original run produced sane metrics, so it cannot have been on sdpa.
+      Leaving the attention implementation to the library is what broke, not the
+      choice of head or dtype.</p>
+      <p>Measured directly, at 256 tokens on an A100:</p>
+      <table>
+      <thead>
+      <tr>
+      <th>load</th>
+      <th>result</th>
+      </tr>
+      </thead>
+      <tbody>
+      <tr>
+      <td><code>AutoModelForCausalLM</code>, bf16, <strong>sdpa</strong> (the 4.49 default)</td>
+      <td><strong>all NaN</strong></td>
+      </tr>
+      <tr>
+      <td><code>AutoModelForCausalLM</code>, bf16, eager</td>
+      <td>finite, absmax 75.5, std 3.947</td>
+      </tr>
+      <tr>
+      <td><code>AutoModelForCausalLM</code>, fp32, eager</td>
+      <td>finite, absmax 75.7, std 3.944</td>
+      </tr>
+      <tr>
+      <td><code>AutoModel</code>, fp32, eager</td>
+      <td>identical to the row above</td>
+      </tr>
+      </tbody>
+      </table>
+      <p><code>fp32-eager</code> is the default because it matches training and avoids half
+      precision in a model that soft-caps. The run aborts on non-finite conditioning
+      either way rather than reporting a number measured on black images.</p>
+      <p>If you are checking the published row, use <code>bf16-causal</code>. If you are measuring a
+      new model, use the default and say so.</p>
+      <h2 id="two-things-that-will-silently-ruin-a-run">Two things that will silently ruin a run</h2>
+      <p><strong>Black images.</strong> Gemma-2 soft-caps its attention logits, and in half precision
+      off the eager attention path that overflows to NaN — NaN conditioning, NaN
+      latents, and images that decode to pure black. Nothing raises; the metrics
+      score the black frames happily. The script therefore loads the text encoder in
+      fp32 with <code>attn_implementation="eager"</code> (matching training), casts the
+      conditioning to the transformer's dtype at the boundary, and aborts if the
+      first batch comes back NaN or all-black. The tell-tale signature, if it ever
+      reappears, is <strong>Inception Score exactly 1.0</strong> on a run large enough that it
+      should not be — identical inputs, zero KL — together with FID stuck near 750
+      regardless of sample count. (A handful of images give IS 1.0 for ordinary
+      reasons; it is only diagnostic at scale.) Look at the images before believing
+      any metric that pairs those two.</p>
+      <p><strong>Partial checkpoint loads.</strong> The backbone is built from the real Sana config,
+      not a hand-written one, because the two differ slightly and <code>strict=False</code> would
+      quietly discard the mismatched tensors and leave randomly initialised weights in
+      place. The script aborts if more than a handful of state-dict keys are missing
+      or unexpected, and specifically if any metadata-pathway key is missing — that
+      one would produce a complete, plausible-looking run describing a metadata-blind
+      model.</p>
+      <h2 id="notes-on-the-test-split">Notes on the test split</h2>
+      <p>FMoW's <strong>test</strong> sidecars carry <code>gsd</code>, <code>cloud_cover</code> and <code>timestamp</code>, but no
+      coordinates — unlike the train sidecars they have neither <code>raw_location</code> nor a
+      <code>bounding_box</code> polygon. Longitude and latitude therefore fall back to (0, 0) for
+      every test sample. This is identical for every model scored through this
+      pipeline, so the comparison is fair, but it does mean the quality table
+      exercises the date, GSD and cloud-cover pathways and not the geographic one.
+      Geographic control is measured separately, by the controllability sweeps on the
+      project page.</p>
+      <p>Expect <strong>9,999</strong> samples scored out of 10,000 requested: one GeoTIFF in that
+      prefix of the split is unreadable. The script counts and reports dropped samples
+      rather than failing on them — a corrupt file should not end a two-hour run.</p>
+      <p>The sample list is cached under <code>~/.cache/flowsat/</code> because enumerating the
+      split is slow on network storage. Set <code>FLOWSAT_NO_SAMPLE_CACHE=1</code> to force a
+      rescan after adding or removing captions.</p>
+      <h2 id="getting-the-weights">Getting the weights</h2>
+      <p><code>--checkpoint</code> takes a local directory, a local weight file, or a Hugging Face
+      repo id:</p>
+      <pre><code class="language-bash">--checkpoint Djisgod/flowsat-fmow-512        # downloads once into the HF cache
+      --checkpoint Djisgod/flowsat-fmow-512@v1.0   # a specific revision
+      --checkpoint checkpoints/flowsat-fmow-512  # a local directory
+      </code></pre>
+      <p>The checkpoint is 2.3 GiB, which is past every GitHub limit (100 MB per git
+      file, 2 GiB per release asset, 1 GB on the free LFS tier), so the Hub is where
+      it will live; the upload happens with the weights release, and until then only
+      a local path works. <code>tools/publish_weights.py</code> is what puts it there: it verifies the
+      state dict is a complete FlowSat checkpoint before uploading anything, records
+      the sha256, and renders the model card.</p>
+      <h2 id="evaluating-a-different-model">Evaluating a different model</h2>
+      <p><code>flowsat/evaluation/eval_common.py</code> holds everything that decides what a number
+      means: sample discovery and ordering, the image preprocessing path, and the
+      metric definitions. Scoring a baseline through that module makes it comparable
+      to the table above; scoring it any other way does not. If you change anything in
+      that file, every number on this page becomes incomparable, including the
+      published ones.</p>
+      <div class="backrow">
+        <a href="./">&#8592; Project page</a>
+        <a href="https://github.com/dsp81/flowsat-satellite-image/blob/main/docs/EVALUATION.md">View this page on GitHub</a>
+      </div>
+    </article>
+    <aside class="toc">
+      <p class="t">On this page</p>
+      <a href="#what-you-need">What you need</a>
+      <a href="#what-the-four-metrics-mean">What the four metrics mean</a>
+      <a href="#what-makes-two-runs-comparable">What makes two runs comparable</a>
+      <a href="#which-text-encoder">Which text encoder</a>
+      <a href="#two-things-that-will-silently-ruin-a-run">Two things that will silently ruin a run</a>
+      <a href="#notes-on-the-test-split">Notes on the test split</a>
+      <a href="#getting-the-weights">Getting the weights</a>
+      <a href="#evaluating-a-different-model">Evaluating a different model</a>
+    </aside>
+  </div>
+</div>
+
+<footer><div class="wrap">
+  <p>Built on <a href="https://github.com/NVlabs/Sana">Sana</a>,
+    <a href="https://github.com/mit-han-lab/efficientvit">DC-AE</a> and
+    <a href="https://huggingface.co/google/gemma-2-2b-it">Gemma-2</a>.
+    Location encoding follows <a href="https://github.com/microsoft/satclip">SatCLIP</a>.</p>
+  <p>Sustainability Lab &#183; IIT Gandhinagar</p>
+</div></footer>
+
+
+<script>
+/* Presentation only: reading progress, section spy, heading anchors, code copy.
+   Adds no content, and stands down under prefers-reduced-motion. */
+(function(){
+const CALM = matchMedia('(prefers-reduced-motion: reduce)').matches;
+
+const prog=document.getElementById('prog');
+const onScroll=()=>{
+  const h=document.documentElement;
+  prog.style.width=((h.scrollTop/Math.max(1,h.scrollHeight-h.clientHeight))*100).toFixed(2)+'%';
+};
+addEventListener('scroll',onScroll,{passive:true}); onScroll();
+
+/* clickable heading anchors */
+document.querySelectorAll('article h2[id]').forEach(h=>{
+  const a=document.createElement('a');
+  a.className='anchor'; a.href='#'+h.id; a.textContent='#';
+  a.setAttribute('aria-hidden','true'); a.tabIndex=-1;
+  h.appendChild(a);
+});
+
+/* sidebar follows the reader */
+const links=[...document.querySelectorAll('.toc a')];
+const spy=new IntersectionObserver(es=>es.forEach(e=>{
+  if(!e.isIntersecting) return;
+  links.forEach(a=>a.classList.toggle('act',a.getAttribute('href')==='#'+e.target.id));
+}),{rootMargin:'-12% 0px -72% 0px'});
+document.querySelectorAll('article h2[id]').forEach(h=>spy.observe(h));
+
+/* colour theme: OS preference by default, button overrides, choice remembered */
+(()=>{
+  const root=document.documentElement, btn=document.getElementById('theme'),
+        mq=matchMedia('(prefers-color-scheme:dark)');
+  if(!btn) return;
+  const isDark=()=>{const t=root.getAttribute('data-theme');return t?t==='dark':mq.matches;};
+  const sync=()=>{const d=isDark();
+    btn.innerHTML=d?'&#9788;':'&#9789;';
+    btn.setAttribute('aria-label',d?'Switch to the light theme':'Switch to the dark theme');
+    btn.setAttribute('title',btn.getAttribute('aria-label'));};
+  btn.onclick=()=>{const next=isDark()?'light':'dark';
+    root.setAttribute('data-theme',next);
+    try{localStorage.setItem('flowsat-theme',next)}catch(e){}
+    sync();};
+  mq.addEventListener('change',sync); sync();
+})();
+
+/* copy button on every code block */
+document.querySelectorAll('article pre').forEach(pre=>{
+  const b=document.createElement('button');
+  b.className='copy'; b.type='button'; b.textContent='copy';
+  b.onclick=()=>{
+    navigator.clipboard.writeText(pre.querySelector('code').innerText);
+    b.textContent='copied'; setTimeout(()=>b.textContent='copy',1400);
+  };
+  pre.appendChild(b);
+});
+
+/* prose settles in as you reach it */
+const art=document.querySelector('article');
+if(CALM){ art.classList.add('lit'); }
+else{
+  const io=new IntersectionObserver(es=>es.forEach(e=>{
+    if(e.isIntersecting){ e.target.classList.add('in'); io.unobserve(e.target); }
+  }),{threshold:.05,rootMargin:'0px 0px -6% 0px'});
+  [...art.children].forEach(el=>io.observe(el));
+}
+})();
+</script>
+
+
+</body>
+</html>
